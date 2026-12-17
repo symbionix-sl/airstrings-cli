@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.23.0] - 2026-12-17
+
+### Added
+
+- `promote --to <env> --key <key>` (repeatable) promotes only the given keys instead of every differing key. `promote preview` takes the same filter. If any given key is missing from the source environment or has nothing to promote, the command exits 4 and promotes nothing.
+
 ## [0.22.3] - 2026-10-15
 
 ### Changed

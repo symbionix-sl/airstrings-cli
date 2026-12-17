@@ -212,12 +212,13 @@ Bundles:
                           Verify bundled-fallback integration in this project
 
 Promote:
-  promote preview [--from <env>] [--to <env>]
+  promote preview [--from <env>] [--to <env>] [--key <key>]...
                           Preview the pending string diff between two environments
                           (defaults: from = active env, to = default env). Read-only;
                           a human applies it at the dashboard link printed last.
-  promote --to <env> [--from <env>]
-                          Apply the promotion (full-power org key only)
+  promote --to <env> [--from <env>] [--key <key>]...
+                          Apply the promotion (full-power org key only).
+                          Every differing key, or only the --key ones
 
 Variants (A/B experiments on a string):
   variants create <key>                            Create an experiment (control 100%)
@@ -442,8 +443,8 @@ List locales with string counts.
   import csv <file>       Import strings from CSV file
   import status <id>      Check import status
 `,
-	"promote": `Usage: airstrings promote preview [--from <env-name>] [--to <env-name>]
-       airstrings promote --to <env-name> [--from <env-name>]
+	"promote": `Usage: airstrings promote preview [--from <env-name>] [--to <env-name>] [--key <key>]...
+       airstrings promote --to <env-name> [--from <env-name>] [--key <key>]...
 
 'preview' shows the pending string diff between two environments, read-only,
 ending with the dashboard link where a human applies the promotion.
@@ -452,6 +453,11 @@ other keys exit 7 with the dashboard link.
 
   --from <env-name>   Source environment (default: active env)
   --to <env-name>     Target environment (default: default env)
+  --key <key>         Only this key; repeat for more (default: every differing key).
+                      If any given key has nothing to promote, exits 4 and
+                      promotes nothing.
+
+Example: airstrings promote --to production --key home.title --key home.cta
 `,
 	"variants": `Usage: airstrings variants <create|set|allocation|start|stop|rm|rm-variant|status|promote> <key> [args]
 
@@ -2488,7 +2494,7 @@ func handlePromote(args []string) {
 	case len(args) > 0 && strings.HasPrefix(args[0], "--"):
 		handlePromoteApply(args)
 	default:
-		output.Fail(output.ExitUsage, "usage: airstrings promote [preview] [--from <env-name>] [--to <env-name>]")
+		output.Fail(output.ExitUsage, "usage: airstrings promote [preview] [--from <env-name>] [--to <env-name>] [--key <key>]...")
 	}
 }
 
@@ -2531,8 +2537,15 @@ func handlePromoteApply(args []string) {
 func previewPromotion(args []string) (*client.Client, []client.Environment, *client.PromotionPreview) {
 	fromName := ""
 	toName := ""
+	var only []string
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
+		case "--key":
+			i++
+			if i >= len(args) || args[i] == "" || strings.HasPrefix(args[i], "--") {
+				output.Fail(output.ExitUsage, "--key needs a string key")
+			}
+			only = append(only, args[i])
 		case "--from":
 			i++
 			if i < len(args) {
@@ -2547,7 +2560,7 @@ func previewPromotion(args []string) (*client.Client, []client.Environment, *cli
 			if strings.HasPrefix(args[i], "-") {
 				output.Fail(output.ExitUsage, "unknown flag: %s", args[i])
 			}
-			output.Fail(output.ExitUsage, "usage: airstrings promote [preview] [--from <env-name>] [--to <env-name>]")
+			output.Fail(output.ExitUsage, "usage: airstrings promote [preview] [--from <env-name>] [--to <env-name>] [--key <key>]...")
 		}
 	}
 
@@ -2588,6 +2601,12 @@ func previewPromotion(args []string) (*client.Client, []client.Environment, *cli
 		failAPI("promotion preview", err)
 	}
 	resp.SourceEnvID, resp.TargetEnvID = sourceID, targetID
+	if len(only) > 0 {
+		if missing := resp.KeepKeys(only); len(missing) > 0 {
+			from, to := envDisplayName(envs, sourceID), envDisplayName(envs, targetID)
+			output.Fail(output.ExitNotFound, "nothing to promote for %s: not in %s, or already the same in %s. No key was promoted", strings.Join(missing, ", "), from, to)
+		}
+	}
 	return c, envs, resp
 }
 

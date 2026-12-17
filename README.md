@@ -77,6 +77,7 @@ airstrings publish [locale...]        # sign + publish bundles (all locales by d
 airstrings bundles                    # published bundles
 airstrings promote preview            # diff staging → production + dashboard link to apply
 airstrings promote --to production    # apply (full-power org key only)
+airstrings promote --to production --key home.title --key home.cta   # apply only these keys
 
 # A/B experiments on a string (text only)
 airstrings variants create <key>

@@ -401,6 +401,72 @@ func TestPromoteToForbiddenKeyExit7WithNextStep(t *testing.T) {
 	}
 }
 
+const promoteKeyEntries = `[
+	{"key":"home.title","locales":[{"locale":"en","change_type":"updated"},{"locale":"it","change_type":"added"}]},
+	{"key":"home.cta","locales":[{"locale":"en","change_type":"updated"}]},
+	{"key":"home.other","locales":[{"locale":"en","change_type":"updated"}]},
+	{"key":"prod.only","locales":[{"locale":"en","change_type":"extra"}]}]`
+
+func TestPromoteKeyAppliesOnlyGivenKeys(t *testing.T) {
+	for _, tt := range []struct {
+		args []string
+		keys string
+		text string
+	}{
+		{[]string{"--key", "home.title"}, `["home.title"]`, "(1 added, 1 updated)"},
+		{[]string{"--key", "home.title", "--key", "home.cta", "--key", "home.cta"}, `["home.title","home.cta"]`, "(1 added, 2 updated)"},
+	} {
+		var body string
+		dir := promoteServer(t, promoteKeyEntries, func(w http.ResponseWriter, b string) {
+			body = b
+			w.Write([]byte(`{"keys_promoted":1}`))
+		})
+		code, stdout, stderr := runSharedInDir(t, dir, nil, append([]string{"promote", "--to", "production"}, tt.args...)...)
+		if code != 0 || !strings.Contains(stdout, tt.text) {
+			t.Errorf("%v: exit = %d\nstdout: %s\nstderr: %s", tt.args, code, stdout, stderr)
+		}
+		if !strings.HasSuffix(body, `"keys":`+tt.keys+`}`) {
+			t.Errorf("%v: apply body = %s", tt.args, body)
+		}
+	}
+}
+
+func TestPromoteKeyErrorsPromoteNothing(t *testing.T) {
+	for _, tt := range []struct {
+		args []string
+		code int
+		want string
+	}{
+		{[]string{"--key", "nope"}, 4, "nothing to promote for nope"},
+		{[]string{"--key", "home.title", "--key", "nope"}, 4, "nothing to promote for nope"},
+		{[]string{"--key", "prod.only"}, 4, "nothing to promote for prod.only"},
+		{[]string{"--key"}, 2, "--key needs a string key"},
+		{[]string{"--key", ""}, 2, "--key needs a string key"},
+		{[]string{"--key", "--from", "staging"}, 2, "--key needs a string key"},
+		{[]string{"--key=home.title"}, 2, "unknown flag"},
+	} {
+		dir := promoteServer(t, promoteKeyEntries, func(w http.ResponseWriter, b string) {
+			t.Errorf("%v: apply called with %s", tt.args, b)
+		})
+		for _, cmd := range [][]string{{"promote", "--to", "production"}, {"promote", "preview", "--to", "production"}} {
+			code, _, stderr := runSharedInDir(t, dir, nil, append(cmd, tt.args...)...)
+			if code != tt.code || !strings.Contains(stderr, tt.want) {
+				t.Errorf("%v %v: exit = %d, want %d\nstderr: %s", cmd, tt.args, code, tt.code, stderr)
+			}
+		}
+	}
+}
+
+func TestPromotePreviewKeyFilters(t *testing.T) {
+	dir := promoteServer(t, promoteKeyEntries, func(w http.ResponseWriter, b string) {
+		t.Error("preview applied the promotion")
+	})
+	code, stdout, stderr := runSharedInDir(t, dir, nil, "promote", "preview", "--key", "home.title")
+	if code != 0 || !strings.Contains(stdout, "1 added, 1 updated, 0 extra") || !strings.Contains(stdout, "home.title") || strings.Contains(stdout, "home.cta") {
+		t.Errorf("exit = %d\nstdout: %s\nstderr: %s", code, stdout, stderr)
+	}
+}
+
 func TestPromoteToNothingPendingIsNoop(t *testing.T) {
 	dir := promoteServer(t, `[]`, func(w http.ResponseWriter, b string) {
 		t.Error("apply called with nothing to promote")

@@ -1,6 +1,9 @@
 package client
 
-import "net/url"
+import (
+	"net/url"
+	"slices"
+)
 
 type PromotionPreview struct {
 	SourceEnvID string           `json:"source_env_id"`
@@ -36,6 +39,39 @@ func (c *Client) PromotionPreview(sourceEnvID, targetEnvID string) (*PromotionPr
 	var resp PromotionPreview
 	err := c.do("GET", c.projectPath()+"/promotions/preview", q, nil, &resp)
 	return &resp, err
+}
+
+func (p *PromotionPreview) KeepKeys(keys []string) (missing []string) {
+	var entries []PromotionEntry
+	var sum PromotionSummary
+	for _, e := range p.Entries {
+		if !slices.Contains(keys, e.Key) {
+			continue
+		}
+		promotable := false
+		for _, l := range e.Locales {
+			switch l.ChangeType {
+			case "added":
+				sum.Added++
+				promotable = true
+			case "updated":
+				sum.Updated++
+				promotable = true
+			case "extra":
+				sum.Extra++
+			}
+		}
+		if promotable {
+			entries = append(entries, e)
+		}
+	}
+	for _, k := range keys {
+		if !slices.ContainsFunc(entries, func(e PromotionEntry) bool { return e.Key == k }) {
+			missing = append(missing, k)
+		}
+	}
+	p.Entries, p.Summary = entries, sum
+	return missing
 }
 
 type PromoteRequest struct {

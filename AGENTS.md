@@ -105,7 +105,9 @@ default: it rejects direct writes and publishing.
 
 - Ship: write and `publish` to staging, then run `promote preview` and hand the
   printed dashboard link to a human, who applies the promotion. A full-power
-  org key can apply it: `airstrings promote --to production`.
+  org key can apply it: `airstrings promote --to production`. That sends every
+  differing key; add `--key <key>` (repeatable, also on `preview`) to send only
+  those. A key with nothing to promote exits 4 and nothing is promoted.
 - SDK setup for production: `airstrings sdk-config --env production` — works
   with any key of the project. Everything it returns (IDs, Ed25519 public keys,
   snippets) is public, not a secret: show it, commit it and embed it in app
@@ -143,7 +145,7 @@ airstrings sections list|create <name>|delete <id>
 airstrings publish [locale...]         # sign + publish bundles to the CDN
 airstrings bundles                     # list published bundles
 airstrings bundles pull [dir]          # download signed bundles for offline fallback
-airstrings promote preview [--from <env>] [--to <env>]  # preview env→env diff (read-only) + apply_url for a human
+airstrings promote preview [--from <env>] [--to <env>] [--key <k>]...  # preview env→env diff (read-only) + apply_url for a human
 airstrings variants create <key>                        # create an A/B experiment on a string
 airstrings variants set <key> <name> en="…" [--format text|icu]  # add/update a variant value
 airstrings variants allocation <key> <name>=<pct> ...   # split traffic across the experiment's variants
