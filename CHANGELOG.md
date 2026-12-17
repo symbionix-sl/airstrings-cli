@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.24.0] - 2026-12-17
+
+### Added
+
+- `releases [--env <name>]` lists an environment's releases, newest (live) first.
+- `rollback <release_id> [--env <name>]` publishes an earlier release's content as a new release. `--dry-run` previews it and prints the command that applies it, with `--expect-live` set so the rollback is refused if another release went live meanwhile. `--discard-unpublished` allows overwriting unpublished edits; with `=<n>`, filled in by the dry run, it is refused if their number changed. Exits 1 if any locale fails to publish.
+- MCP tools `airstrings_releases`, `airstrings_rollback_preview` and `airstrings_rollback`.
+- `publish`, `promote` and `variants promote` show the release they created.
+
+### Changed
+
+- `promote` without `--key` sends a diff of more than 500 keys as one promotion, so it makes one release. Such a promotion also includes changes made after the preview.
+
 ## [0.23.0] - 2026-12-17
 
 ### Added
