@@ -161,6 +161,36 @@ func Resolve(cfg *WorkspaceConfig) (*client.Client, Auth, error) {
 	return client.New(auth.Key, auth.BaseURL, projectID, envID), auth, nil
 }
 
+// ResolveEnv is Resolve for a command taking an environment name or ID (empty:
+// the active one). A legacy key stored for that environment is preferred.
+func ResolveEnv(cfg *WorkspaceConfig, name string) (*client.Client, client.Environment, error) {
+	c, auth, err := Resolve(cfg)
+	if err != nil {
+		return nil, client.Environment{}, err
+	}
+	envs, err := c.ListEnvironments()
+	if err != nil {
+		return nil, client.Environment{}, fmt.Errorf("list environments: %w", err)
+	}
+	var names []string
+	for _, e := range envs {
+		names = append(names, e.Name)
+		if (name == "" && e.ID == c.EnvID()) || (name != "" && (strings.EqualFold(e.Name, name) || e.ID == name)) {
+			key := auth.Key
+			if auth.Source == "workspace" {
+				if cred := cfg.FindByEnvID(e.ID); cred != nil && cred.APIKey != "" {
+					key = cred.APIKey
+				}
+			}
+			return client.New(key, c.BaseURL(), c.ProjectID(), e.ID), e, nil
+		}
+	}
+	if name == "" {
+		name = c.EnvID()
+	}
+	return nil, client.Environment{}, &UsageError{Message: fmt.Sprintf("environment %q not found. Available: %s", name, strings.Join(names, ", "))}
+}
+
 func findProject(auth Auth, want string) (string, error) {
 	projects, err := client.New(auth.Key, auth.BaseURL, "", "").ListProjects()
 	if err != nil {

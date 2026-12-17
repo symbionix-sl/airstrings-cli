@@ -108,6 +108,16 @@ default: it rejects direct writes and publishing.
   org key can apply it: `airstrings promote --to production`. That sends every
   differing key; add `--key <key>` (repeatable, also on `preview`) to send only
   those. A key with nothing to promote exits 4 and nothing is promoted.
+- Undo: `airstrings releases --env production`, then
+  `airstrings rollback <release_id> --env production --dry-run`, then the
+  command it prints (`apply_command` in `--json`). Its `--expect-live` refuses
+  the rollback if another release went live meanwhile. Production needs a
+  full-power org key; other keys exit 7. Exit 1 with `publish_results` on
+  stdout means the values are restored but some locales are not live: run the
+  `next_step`. If the printed command has `--discard-unpublished=<n>`, it
+  drops n unpublished edits: run it only if the user agrees to lose them. It is
+  refused if n changed since. Then fix staging, or the next promotion brings the old
+  content back.
 - SDK setup for production: `airstrings sdk-config --env production` — works
   with any key of the project. Everything it returns (IDs, Ed25519 public keys,
   snippets) is public, not a secret: show it, commit it and embed it in app
@@ -146,6 +156,8 @@ airstrings publish [locale...]         # sign + publish bundles to the CDN
 airstrings bundles                     # list published bundles
 airstrings bundles pull [dir]          # download signed bundles for offline fallback
 airstrings promote preview [--from <env>] [--to <env>] [--key <k>]...  # preview env→env diff (read-only) + apply_url for a human
+airstrings releases [--env <name>] [--limit <n>] [--cursor <c>]   # release history, newest = live
+airstrings rollback <release_id> [--env <name>] [--dry-run] [--expect-live <release_id>] [--discard-unpublished[=<n>]]
 airstrings variants create <key>                        # create an A/B experiment on a string
 airstrings variants set <key> <name> en="…" [--format text|icu]  # add/update a variant value
 airstrings variants allocation <key> <name>=<pct> ...   # split traffic across the experiment's variants

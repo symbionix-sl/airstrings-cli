@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -117,23 +118,26 @@ func TestMCP_ToolsList(t *testing.T) {
 	json.Unmarshal(result, &toolsList)
 
 	expectedTools := map[string]bool{
-		"airstrings_init":            false,
-		"airstrings_login":           false,
-		"airstrings_strings_set":     false,
-		"airstrings_strings_rm":      false,
-		"airstrings_strings_ls":      false,
-		"airstrings_push":            false,
-		"airstrings_pull":            false,
-		"airstrings_publish":         false,
-		"airstrings_promote_preview": false,
-		"airstrings_sdk_config":      false,
-		"airstrings_status":          false,
-		"airstrings_env_list":        false,
-		"airstrings_variant_set":     false,
-		"airstrings_variant_status":  false,
-		"airstrings_variant_start":   false,
-		"airstrings_variant_stop":    false,
-		"airstrings_variant_promote": false,
+		"airstrings_init":             false,
+		"airstrings_login":            false,
+		"airstrings_strings_set":      false,
+		"airstrings_strings_rm":       false,
+		"airstrings_strings_ls":       false,
+		"airstrings_push":             false,
+		"airstrings_pull":             false,
+		"airstrings_publish":          false,
+		"airstrings_promote_preview":  false,
+		"airstrings_releases":         false,
+		"airstrings_rollback_preview": false,
+		"airstrings_rollback":         false,
+		"airstrings_sdk_config":       false,
+		"airstrings_status":           false,
+		"airstrings_env_list":         false,
+		"airstrings_variant_set":      false,
+		"airstrings_variant_status":   false,
+		"airstrings_variant_start":    false,
+		"airstrings_variant_stop":     false,
+		"airstrings_variant_promote":  false,
 	}
 
 	for _, tool := range toolsList.Tools {
@@ -1244,6 +1248,67 @@ func TestMCP_EveryToolHasConsistentAnnotations(t *testing.T) {
 		}
 		if a.ReadOnlyHint && a.DestructiveHint {
 			t.Errorf("%s: read-only tool marked destructive", tool.Name)
+		}
+	}
+}
+
+func TestMCP_ToolCall_Rollback(t *testing.T) {
+	const target, live = "rel_aaaaaaaaaaaa", "rel_bbbbbbbbbbbb"
+	var posted, publishResults string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/environments"):
+			w.Write([]byte(`{"data":[{"id":"e","name":"test"},{"id":"env_prod","name":"production","is_default":true,"is_sealed":true}]}`))
+		case r.URL.Path == "/v1/projects/p/environments/env_prod/releases":
+			w.Write([]byte(`{"data":[{"id":"` + live + `"}],"pagination":{"has_more":false}}`))
+		case r.URL.Path == "/v1/projects/p/environments/env_prod/releases/"+target+"/rollback-preview":
+			w.Write([]byte(`{"release_id":"` + target + `","live_release_id":"` + live + `","unpublished_edit_count":2,"untouched_locales":[],"format_changes":[{"key":"k","current_format":"icu","release_format":"text"}],"entries":[]}`))
+		case r.Method == "POST" && r.URL.Path == "/v1/projects/p/environments/env_prod/releases/"+target+"/rollback":
+			b, _ := io.ReadAll(r.Body)
+			posted = string(b)
+			w.Write([]byte(`{"restored_release_id":"` + target + `","untouched_locales":[],"publish_results":` + publishResults + `}`))
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	setupPushWorkspace(t, srv.URL)
+	server := &MCPServer{}
+
+	if res := callTool(t, server, 1, "airstrings_releases", map[string]any{"env": "production"}); res.IsError || !strings.Contains(res.Content[0].Text, live) {
+		t.Errorf("releases: %+v", res)
+	}
+	res := callTool(t, server, 2, "airstrings_rollback_preview", map[string]any{"release_id": target, "env": "production"})
+	for _, want := range []string{"every environment: k (icu → text)", "Add `--discard-unpublished` to drop them", "--expect-live " + live + " --discard-unpublished=2", `"unpublished_edit_count":2`} {
+		if res.IsError || !strings.Contains(res.Content[0].Text, want) {
+			t.Errorf("preview missing %q: %+v", want, res)
+		}
+	}
+	if posted != "" {
+		t.Errorf("preview posted %s", posted)
+	}
+
+	publishResults = `[{"locale":"en","status":"ok"}]`
+	res = callTool(t, server, 3, "airstrings_rollback", map[string]any{"release_id": target, "env": "production"})
+	if res.IsError || !strings.Contains(res.Content[0].Text, "Fix staging") {
+		t.Errorf("rollback: %+v", res)
+	}
+	if posted != `{"expected_live_release_id":"`+live+`","expected_unpublished_edit_count":2}` {
+		t.Errorf("posted = %s", posted)
+	}
+
+	publishResults = `[{"locale":"en","status":"error","error":"r2 down"}]`
+	res = callTool(t, server, 4, "airstrings_rollback", map[string]any{"release_id": target, "env": "production", "expected_live_release_id": "rel_cccccccccccc", "expected_unpublished_edit_count": 0, "discard_unpublished": true})
+	if !res.IsError || !strings.Contains(res.Content[0].Text, "r2 down") {
+		t.Errorf("failed publish must be an error result: %+v", res)
+	}
+	if posted != `{"expected_live_release_id":"rel_cccccccccccc","expected_unpublished_edit_count":0,"discard_unpublished":true}` {
+		t.Errorf("posted = %s", posted)
+	}
+
+	for _, args := range []map[string]any{{}, {"release_id": "../x"}, {"release_id": target, "expected_live_release_id": "nope"}, {"release_id": target, "expected_unpublished_edit_count": -1}} {
+		if res := callTool(t, server, 5, "airstrings_rollback", args); !res.IsError {
+			t.Errorf("%v accepted", args)
 		}
 	}
 }

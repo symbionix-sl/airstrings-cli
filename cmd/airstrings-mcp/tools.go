@@ -114,7 +114,7 @@ var toolDefs = []ToolDef{
 	},
 	{
 		Name:        "airstrings_publish",
-		Description: "Make the active environment's current server strings live: builds one bundle per locale, signs it (Ed25519) and uploads it to the CDN, where the SDKs pick it up on their next fetch. Publishes what is on the server, so run airstrings_push first for local edits. Each call creates a new bundle revision that replaces the live one; to undo, set the old values and publish again. Refused on a protected environment (production): publish to staging, then use airstrings_promote_preview and hand the apply_url to a human. Returns per-locale status and the published_at time.",
+		Description: "Make the active environment's current server strings live: builds one bundle per locale, signs it (Ed25519) and uploads it to the CDN, where the SDKs pick it up on their next fetch. Publishes what is on the server, so run airstrings_push first for local edits. Each call creates a new bundle revision that replaces the live one; to undo, use airstrings_rollback. Refused on a protected environment (production): publish to staging, then use airstrings_promote_preview and hand the apply_url to a human. Returns per-locale status, the published_at time and the release_id it created.",
 		Annotations: &ToolAnnotations{DestructiveHint: true, OpenWorldHint: true},
 		InputSchema: InputSchema{
 			Type: "object",
@@ -156,6 +156,48 @@ var toolDefs = []ToolDef{
 				"source_env": {Type: "string", Description: "Environment NAME to promote from, e.g. 'staging'. Defaults to the active environment."},
 				"target_env": {Type: "string", Description: "Environment NAME to promote to, e.g. 'production'. Defaults to the default environment. Must differ from source_env."},
 			},
+		},
+	},
+	{
+		Name:        "airstrings_releases",
+		Description: "List an environment's releases, newest first; the newest is live. Every publish, promotion, experiment change and rollback records one. Returns each release's ID, trigger, actor, time and per-locale revisions (published=false means the locale was carried over), plus pagination. Use it to find the release_id for airstrings_rollback_preview and airstrings_rollback.",
+		Annotations: readOnlyRemote,
+		InputSchema: InputSchema{
+			Type: "object",
+			Properties: map[string]Property{
+				"env":    {Type: "string", Description: "Environment NAME (e.g. 'production') or ID (env_…). Defaults to the active environment."},
+				"limit":  {Type: "integer", Description: "Return one page of at most this many releases, 1-100. Omit to list all."},
+				"cursor": {Type: "string", Description: "pagination.next_cursor from the previous page."},
+			},
+		},
+	},
+	{
+		Name:        "airstrings_rollback_preview",
+		Description: "Read-only preview of rolling an environment back to an earlier release, same as `airstrings rollback --dry-run`. Returns the differing values per key and locale, unpublished_edit_count, format_changes (they affect every environment), untouched_locales (stay live), shared values, notes explaining them, live_release_id and the equivalent CLI apply_command. Works with any key of the project, also on a protected environment. Show it to the user before calling airstrings_rollback.",
+		Annotations: readOnlyRemote,
+		InputSchema: InputSchema{
+			Type: "object",
+			Properties: map[string]Property{
+				"release_id": {Type: "string", Description: "Release to restore (rel_…), from airstrings_releases."},
+				"env":        {Type: "string", Description: "Environment NAME or ID the release belongs to. Defaults to the active environment."},
+			},
+			Required: []string{"release_id"},
+		},
+	},
+	{
+		Name:        "airstrings_rollback",
+		Description: "Restore an earlier release's string values in one environment and publish them live as a new release. Overwrites the environment's current values; undo it by rolling back to the previous release. Run airstrings_rollback_preview first and pass its live_release_id as expected_live_release_id and its unpublished_edit_count as expected_unpublished_edit_count. Refused if another release goes live meanwhile, or if unpublished edits would be lost and discard_unpublished is not set. A protected environment (production) needs a full-power org key. Returns the new release_id, per-locale publish_results and a hint with the next step. An error result with publish_results means the values are restored but some locales are not live: call it again with the release ID shown in the hint's --expect-live as expected_live_release_id, without discard_unpublished and expected_unpublished_edit_count. Other environments keep their values, so fix staging too.",
+		Annotations: &ToolAnnotations{DestructiveHint: true, OpenWorldHint: true},
+		InputSchema: InputSchema{
+			Type: "object",
+			Properties: map[string]Property{
+				"release_id":                      {Type: "string", Description: "Release to restore (rel_…), from airstrings_releases."},
+				"env":                             {Type: "string", Description: "Environment NAME or ID the release belongs to. Defaults to the active environment."},
+				"expected_live_release_id":        {Type: "string", Description: "live_release_id from airstrings_rollback_preview. The rollback is refused if another release went live since. Omit to accept whatever is live now."},
+				"expected_unpublished_edit_count": {Type: "integer", Description: "unpublished_edit_count from airstrings_rollback_preview. The rollback is refused if the number changed since, so edits the user has not seen are not lost. Omit to accept the number right now."},
+				"discard_unpublished":             {Type: "boolean", Description: "Allow overwriting unpublished edits (the CLI's --discard-unpublished). Set it only after the user agrees to lose them. Default false."},
+			},
+			Required: []string{"release_id"},
 		},
 	},
 	{
@@ -226,23 +268,26 @@ var toolDefs = []ToolDef{
 type toolHandler func(args json.RawMessage) *CallToolResult
 
 var toolHandlers = map[string]toolHandler{
-	"airstrings_init":            handleToolInit,
-	"airstrings_login":           handleToolLogin,
-	"airstrings_strings_set":     handleToolStringsSet,
-	"airstrings_strings_rm":      handleToolStringsRm,
-	"airstrings_strings_ls":      handleToolStringsLs,
-	"airstrings_push":            handleToolPush,
-	"airstrings_pull":            handleToolPull,
-	"airstrings_publish":         handleToolPublish,
-	"airstrings_promote_preview": handleToolPromotePreview,
-	"airstrings_sdk_config":      handleToolSDKConfig,
-	"airstrings_status":          handleToolStatus,
-	"airstrings_env_list":        handleToolEnvList,
-	"airstrings_variant_set":     handleToolVariantSet,
-	"airstrings_variant_status":  handleToolVariantStatus,
-	"airstrings_variant_start":   handleToolVariantStart,
-	"airstrings_variant_stop":    handleToolVariantStop,
-	"airstrings_variant_promote": handleToolVariantPromote,
+	"airstrings_init":             handleToolInit,
+	"airstrings_login":            handleToolLogin,
+	"airstrings_strings_set":      handleToolStringsSet,
+	"airstrings_strings_rm":       handleToolStringsRm,
+	"airstrings_strings_ls":       handleToolStringsLs,
+	"airstrings_push":             handleToolPush,
+	"airstrings_pull":             handleToolPull,
+	"airstrings_publish":          handleToolPublish,
+	"airstrings_promote_preview":  handleToolPromotePreview,
+	"airstrings_releases":         handleToolReleases,
+	"airstrings_rollback_preview": handleToolRollbackPreview,
+	"airstrings_rollback":         handleToolRollback,
+	"airstrings_sdk_config":       handleToolSDKConfig,
+	"airstrings_status":           handleToolStatus,
+	"airstrings_env_list":         handleToolEnvList,
+	"airstrings_variant_set":      handleToolVariantSet,
+	"airstrings_variant_status":   handleToolVariantStatus,
+	"airstrings_variant_start":    handleToolVariantStart,
+	"airstrings_variant_stop":     handleToolVariantStop,
+	"airstrings_variant_promote":  handleToolVariantPromote,
 }
 
 func handleToolInit(raw json.RawMessage) *CallToolResult {
@@ -704,6 +749,106 @@ func handleToolPromotePreview(raw json.RawMessage) *CallToolResult {
 
 	out, _ := json.Marshal(resp)
 	return textResult(string(out))
+}
+
+func resolveEnvClient(name string) (*client.Client, client.Environment, *CallToolResult) {
+	wsDir, err := workspace.Find()
+	if err != nil {
+		return nil, client.Environment{}, errorResult(err.Error())
+	}
+	wsCfg, err := workspace.LoadConfig(wsDir)
+	if err != nil {
+		return nil, client.Environment{}, errorResult(err.Error())
+	}
+	c, env, err := workspace.ResolveEnv(wsCfg, name)
+	if err != nil {
+		return nil, client.Environment{}, errorResult(err.Error())
+	}
+	return c, env, nil
+}
+
+func handleToolReleases(raw json.RawMessage) *CallToolResult {
+	var args struct {
+		Env    string `json:"env"`
+		Limit  int    `json:"limit"`
+		Cursor string `json:"cursor"`
+	}
+	if err := json.Unmarshal(raw, &args); err != nil && len(raw) > 0 {
+		return errorResult("invalid arguments: " + err.Error())
+	}
+	if args.Limit < 0 || args.Limit > 100 {
+		return errorResult("limit must be a number from 1 to 100")
+	}
+	c, _, errRes := resolveEnvClient(args.Env)
+	if errRes != nil {
+		return errRes
+	}
+	list, err := c.ListReleasePage(args.Cursor, args.Limit)
+	if err != nil {
+		return errorResult(fmt.Sprintf("list releases: %s", err))
+	}
+	out, _ := json.Marshal(list)
+	return textResult(string(out))
+}
+
+type rollbackArgs struct {
+	ReleaseID          string `json:"release_id"`
+	Env                string `json:"env"`
+	ExpectLive         string `json:"expected_live_release_id"`
+	ExpectEdits        *int   `json:"expected_unpublished_edit_count"`
+	DiscardUnpublished bool   `json:"discard_unpublished"`
+}
+
+func parseRollbackArgs(raw json.RawMessage) (rollbackArgs, *CallToolResult) {
+	var args rollbackArgs
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return args, errorResult("invalid arguments: " + err.Error())
+	}
+	for _, id := range []string{args.ReleaseID, args.ExpectLive} {
+		if !client.ValidReleaseID(id) && (id != "" || args.ReleaseID == "") {
+			return args, errorResult(fmt.Sprintf("%q is not a release ID (rel_…) — list them with airstrings_releases", id))
+		}
+	}
+	if args.ExpectEdits != nil && *args.ExpectEdits < 0 {
+		return args, errorResult("expected_unpublished_edit_count must be 0 or more")
+	}
+	return args, nil
+}
+
+func handleToolRollbackPreview(raw json.RawMessage) *CallToolResult {
+	args, errRes := parseRollbackArgs(raw)
+	if errRes != nil {
+		return errRes
+	}
+	c, env, errRes := resolveEnvClient(args.Env)
+	if errRes != nil {
+		return errRes
+	}
+	plan, err := guide.PreviewRollback(c, env, args.ReleaseID, "")
+	if err != nil {
+		return errorResult(fmt.Sprintf("preview rollback: %s", err))
+	}
+	out, _ := json.Marshal(plan)
+	return textResult(string(out))
+}
+
+func handleToolRollback(raw json.RawMessage) *CallToolResult {
+	args, errRes := parseRollbackArgs(raw)
+	if errRes != nil {
+		return errRes
+	}
+	c, env, errRes := resolveEnvClient(args.Env)
+	if errRes != nil {
+		return errRes
+	}
+	res, err := guide.Rollback(c, env, args.ReleaseID, guide.RollbackOptions{ExpectLive: args.ExpectLive, ExpectEdits: args.ExpectEdits, DiscardUnpublished: args.DiscardUnpublished})
+	if err != nil {
+		return errorResult(fmt.Sprintf("rollback: %s", err))
+	}
+	out, _ := json.Marshal(res)
+	result := textResult(string(out))
+	result.IsError = res.Failed
+	return result
 }
 
 func handleToolVariantSet(raw json.RawMessage) *CallToolResult {

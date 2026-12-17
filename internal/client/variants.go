@@ -23,6 +23,7 @@ type ExperimentPromoteRequest struct {
 }
 
 type ExperimentPromoteResponse struct {
+	ReleaseID      string                 `json:"release_id,omitempty"`
 	Experiment     Experiment             `json:"experiment"`
 	PublishResults []PromotePublishStatus `json:"publish_results"`
 }

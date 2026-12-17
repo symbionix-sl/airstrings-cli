@@ -30,6 +30,7 @@ internal/
     apikeys.go              # API key list/create/rotate/revoke
     cliauth.go              # Login endpoints (device code, loopback grant), org key revoke, GET /v1/org
     promotions.go           # Promote preview/apply
+    releases.go             # Release list, rollback preview/apply
     variants.go             # A/B experiments
   doctor/                   # doctor: bundled-fallback integration checks + ignore list
   guide/                    # Environment-guidance wording + SDK snippets shared by CLI and MCP
@@ -141,7 +142,7 @@ Configure in Claude Desktop or any MCP client:
 }
 ```
 
-Tools: `airstrings_login`, `airstrings_init`, `airstrings_status`, `airstrings_env_list`, `airstrings_strings_set`, `airstrings_strings_rm`, `airstrings_strings_ls`, `airstrings_push`, `airstrings_pull`, `airstrings_publish`, `airstrings_promote_preview`, `airstrings_sdk_config`, `airstrings_variant_set`, `airstrings_variant_start`, `airstrings_variant_stop`, `airstrings_variant_status`, `airstrings_variant_promote`. `airstrings_strings_set`/`airstrings_strings_rm` accept an optional boolean `push` mirroring the CLI `--push` flag (syncs that single key to the API after the local write).
+Tools: `airstrings_login`, `airstrings_init`, `airstrings_status`, `airstrings_env_list`, `airstrings_strings_set`, `airstrings_strings_rm`, `airstrings_strings_ls`, `airstrings_push`, `airstrings_pull`, `airstrings_publish`, `airstrings_promote_preview`, `airstrings_releases`, `airstrings_rollback_preview`, `airstrings_rollback`, `airstrings_sdk_config`, `airstrings_variant_set`, `airstrings_variant_start`, `airstrings_variant_stop`, `airstrings_variant_status`, `airstrings_variant_promote`. `airstrings_strings_set`/`airstrings_strings_rm` accept an optional boolean `push` mirroring the CLI `--push` flag (syncs that single key to the API after the local write).
 
 ## Non-Negotiables
 

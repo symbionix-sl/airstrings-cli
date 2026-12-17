@@ -77,10 +77,12 @@ func (p *PromotionPreview) KeepKeys(keys []string) (missing []string) {
 type PromoteRequest struct {
 	SourceEnvID string   `json:"source_env_id"`
 	TargetEnvID string   `json:"target_env_id"`
-	Keys        []string `json:"keys"`
+	Keys        []string `json:"keys,omitempty"`
+	PromoteAll  bool     `json:"promote_all,omitempty"`
 }
 
 type PromoteResponse struct {
+	ReleaseID      string                `json:"release_id,omitempty"`
 	KeysPromoted   int                   `json:"keys_promoted"`
 	PublishResults []LocalePublishStatus `json:"publish_results"`
 }

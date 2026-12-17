@@ -113,6 +113,10 @@ func main() {
 		handlePull(args)
 	case "promote":
 		handlePromote(args)
+	case "releases":
+		handleReleases(args)
+	case "rollback":
+		handleRollback(args)
 	case "sdk-config":
 		handleSDKConfig(args)
 	case "variants":
@@ -219,6 +223,15 @@ Promote:
   promote --to <env> [--from <env>] [--key <key>]...
                           Apply the promotion (full-power org key only).
                           Every differing key, or only the --key ones
+
+Releases:
+  releases [--env <name>] [--limit <n>] [--cursor <c>]
+                          List an environment's releases, newest (live) first
+  rollback <release_id> [--env <name>] [--dry-run]
+           [--expect-live <release_id>] [--discard-unpublished[=<n>]]
+                          Publish an earlier release's content as a new release.
+                          --dry-run only previews. A protected environment needs
+                          a full-power org key
 
 Variants (A/B experiments on a string):
   variants create <key>                            Create an experiment (control 100%)
@@ -459,6 +472,37 @@ other keys exit 7 with the dashboard link.
 
 Example: airstrings promote --to production --key home.title --key home.cta
 `,
+	"releases": `Usage: airstrings releases [--env <name>] [--limit <n>] [--cursor <c>]
+
+List an environment's releases, newest first. The newest one is live. Every
+publish, promotion, experiment change and rollback records a release.
+
+  --env <name>        Environment (default: active env)
+  --limit <n>         One page of at most n releases, 1-100 (default: all)
+  --cursor <c>        Next page: pagination.next_cursor from --json
+`,
+	"rollback": `Usage: airstrings rollback <release_id> [--env <name>] [--dry-run]
+                           [--expect-live <release_id>] [--discard-unpublished[=<n>]]
+
+Restore an earlier release's string values and publish them as a new release.
+History is kept, so a rollback can itself be rolled back. Other environments
+keep their values: fix staging too, or the next promotion brings the bad
+content back.
+
+  --env <name>            Environment (default: active env)
+  --dry-run               Show what would change and print the command that
+                          applies it; change nothing
+  --expect-live <id>      Refuse if another release went live since the dry run
+  --discard-unpublished[=<n>]
+                          Allow overwriting unpublished edits. With =<n>, refuse
+                          if their number is no longer n (the dry run fills it in)
+
+A protected environment needs a full-power org key; other keys exit 7.
+Exits 1 if any locale fails to publish: the values are already restored, so
+run the command printed as the next step.
+
+Example: airstrings rollback rel_a1b2c3d4e5f6 --env production --dry-run
+`,
 	"variants": `Usage: airstrings variants <create|set|allocation|start|stop|rm|rm-variant|status|promote> <key> [args]
 
 Manage an A/B experiment on a string. An experiment holds variant texts and a
@@ -537,13 +581,30 @@ func mustWorkspace() (string, *workspace.WorkspaceConfig) {
 // mustClient returns a ready API client for the nearest workspace (if any);
 // see workspace.Resolve for key, project and environment precedence.
 func mustClient() *client.Client {
-	var wsCfg *workspace.WorkspaceConfig
-	if wsDir, err := workspace.Find(); err == nil {
-		if wsCfg, err = workspace.LoadConfig(wsDir); err != nil {
-			output.Errorf("load workspace: %s", err)
-		}
+	return clientFor(nearestWorkspace())
+}
+
+func nearestWorkspace() *workspace.WorkspaceConfig {
+	wsDir, err := workspace.Find()
+	if err != nil {
+		return nil
 	}
-	return clientFor(wsCfg)
+	wsCfg, err := workspace.LoadConfig(wsDir)
+	if err != nil {
+		output.Errorf("load workspace: %s", err)
+	}
+	return wsCfg
+}
+
+func mustEnvClient(name string) (*client.Client, client.Environment) {
+	c, env, err := workspace.ResolveEnv(nearestWorkspace(), name)
+	if err != nil {
+		failResolve(err)
+	}
+	if name == "" {
+		noticeEnvOverride()
+	}
+	return c, env
 }
 
 // clientFor returns a client for a command that has already loaded a workspace.
@@ -2474,15 +2535,22 @@ func handlePublish(args []string) {
 		return
 	}
 
-	for _, r := range resp.Results {
-		if r.Status == "ok" && r.Bundle != nil {
+	printPublishResults(resp.Results)
+	output.Success(fmt.Sprintf("Published at %s%s", resp.PublishedAt.Format("2006-01-02 15:04:05 UTC"), releaseSuffix(resp.ReleaseID)))
+}
+
+func printPublishResults(results []client.LocalePublishStatus) {
+	for _, r := range results {
+		switch {
+		case r.Status != "ok":
+			fmt.Printf("  ✗ %s  %s\n", r.Locale, client.StripControl(r.Error))
+		case r.Bundle != nil:
 			fmt.Printf("  %s %s  rev %d  (%d strings, %.1fKB)\n", output.Check,
 				r.Locale, r.Bundle.Revision, r.Bundle.StringCount, float64(r.Bundle.SizeBytes)/1024)
-		} else {
-			fmt.Printf("  ✗ %s  %s\n", r.Locale, r.Error)
+		default:
+			fmt.Printf("  %s %s\n", output.Check, r.Locale)
 		}
 	}
-	output.Success(fmt.Sprintf("Published at %s", resp.PublishedAt.Format("2006-01-02 15:04:05 UTC")))
 }
 
 // --- Promote commands ---
@@ -2514,19 +2582,30 @@ func handlePromoteApply(args []string) {
 		keys[i] = e.Key
 	}
 	total := &client.PromoteResponse{}
+	all := len(keys) > 500 && !hasFlag(args, "--key")
 	for start := 0; start < len(keys); start += 500 {
-		res, err := c.Promote(client.PromoteRequest{SourceEnvID: resp.SourceEnvID, TargetEnvID: resp.TargetEnvID, Keys: keys[start:min(start+500, len(keys))]})
+		req := client.PromoteRequest{SourceEnvID: resp.SourceEnvID, TargetEnvID: resp.TargetEnvID, PromoteAll: all}
+		if !all {
+			req.Keys = keys[start:min(start+500, len(keys))]
+		}
+		res, err := c.Promote(req)
 		if err != nil {
 			failAPI("promote", err)
 		}
 		total.KeysPromoted += res.KeysPromoted
+		if res.ReleaseID != "" {
+			total.ReleaseID = res.ReleaseID
+		}
 		total.PublishResults = append(total.PublishResults, res.PublishResults...)
+		if all {
+			break
+		}
 	}
 	if output.JSONMode {
 		output.JSON(total)
 		return
 	}
-	output.Success(fmt.Sprintf("Promoted %d keys %s → %s (%d added, %d updated)", total.KeysPromoted, from, to, resp.Summary.Added, resp.Summary.Updated))
+	output.Success(fmt.Sprintf("Promoted %d keys %s → %s (%d added, %d updated)%s", total.KeysPromoted, from, to, resp.Summary.Added, resp.Summary.Updated, releaseSuffix(total.ReleaseID)))
 	for _, r := range total.PublishResults {
 		if r.Status != "ok" {
 			output.Warnf("publish %s failed: %s", r.Locale, client.StripControl(r.Error))
@@ -2633,6 +2712,212 @@ func handlePromotePreview(args []string) {
 	}
 	output.Table(headers, rows)
 	fmt.Printf("\nApply in the dashboard: %s\n", resp.ApplyURL)
+}
+
+// --- Release commands ---
+
+func releaseSuffix(id string) string {
+	if id == "" {
+		return ""
+	}
+	return " as release " + id
+}
+
+func flagValue(args []string, i int) string {
+	if i+1 >= len(args) || args[i+1] == "" || strings.HasPrefix(args[i+1], "-") {
+		output.Fail(output.ExitUsage, "%s needs a value", args[i])
+	}
+	return args[i+1]
+}
+
+func passedProject(c *client.Client) string {
+	if workspace.ProjectFlag == "" {
+		return ""
+	}
+	return c.ProjectID()
+}
+
+func handleReleases(args []string) {
+	envName, cursor, limit := "", "", 0
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--env":
+			envName = flagValue(args, i)
+			i++
+		case "--cursor":
+			cursor = flagValue(args, i)
+			i++
+		case "--limit":
+			n, err := strconv.Atoi(flagValue(args, i))
+			if err != nil || n < 1 || n > 100 {
+				output.Fail(output.ExitUsage, "--limit must be a number from 1 to 100")
+			}
+			limit = n
+			i++
+		default:
+			if strings.HasPrefix(args[i], "-") {
+				output.Fail(output.ExitUsage, "unknown flag: %s", args[i])
+			}
+			output.Fail(output.ExitUsage, "usage: airstrings releases [--env <name>] [--limit <n>] [--cursor <c>]")
+		}
+	}
+
+	c, env := mustEnvClient(envName)
+	list, err := c.ListReleasePage(cursor, limit)
+	if err != nil {
+		failAPI("list releases", err)
+	}
+	if output.JSONMode {
+		output.JSON(list)
+		return
+	}
+	if len(list.Data) == 0 {
+		fmt.Printf("No releases in %s\n", env.Name)
+		return
+	}
+
+	var rows [][]string
+	for i, r := range list.Data {
+		status, trigger, by := "", r.Trigger, "-"
+		if i == 0 && cursor == "" {
+			status = "live"
+		}
+		if r.RestoredReleaseID != "" {
+			trigger += " of " + r.RestoredReleaseID
+			if r.RestoredReleaseCreatedAt != "" {
+				trigger += " (" + r.RestoredReleaseCreatedAt + ")"
+			}
+		}
+		if r.Actor != nil {
+			by = r.Actor.ID
+		}
+		var published []string
+		for _, l := range r.Locales {
+			if l.Published {
+				published = append(published, l.Locale)
+			}
+		}
+		locales := fmt.Sprintf("%d of %d", len(published), len(r.Locales))
+		if len(published) > 0 {
+			locales += " (" + strings.Join(published, ", ") + ")"
+		}
+		rows = append(rows, []string{r.ID, status, r.CreatedAt, trigger, by, locales})
+	}
+	output.Table([]string{"RELEASE", "STATUS", "CREATED", "TRIGGER", "BY", "PUBLISHED LOCALES"}, rows)
+
+	if list.Pagination.HasMore {
+		fmt.Printf("\n(more results — next: airstrings releases --env %s%s --cursor %s)\n", guide.ShellArg(env.Name), guide.ProjectArg(passedProject(c)), list.Pagination.NextCursor)
+	}
+}
+
+func handleRollback(args []string) {
+	const usage = "usage: airstrings rollback <release_id> [--env <name>] [--dry-run] [--expect-live <release_id>] [--discard-unpublished[=<n>]]"
+	envName, releaseID, dryRun, opts := "", "", false, guide.RollbackOptions{}
+	for i := 0; i < len(args); i++ {
+		switch {
+		case args[i] == "--env":
+			envName = flagValue(args, i)
+			i++
+		case args[i] == "--expect-live":
+			opts.ExpectLive = flagValue(args, i)
+			i++
+		case args[i] == "--dry-run":
+			dryRun = true
+		case args[i] == "--discard-unpublished":
+			opts.DiscardUnpublished = true
+		case strings.HasPrefix(args[i], "--discard-unpublished="):
+			n, err := strconv.Atoi(strings.TrimPrefix(args[i], "--discard-unpublished="))
+			if err != nil || n < 0 {
+				output.Fail(output.ExitUsage, "--discard-unpublished=<n> needs the number of unpublished edits from --dry-run")
+			}
+			opts.DiscardUnpublished, opts.ExpectEdits = true, &n
+		case strings.HasPrefix(args[i], "-"):
+			output.Fail(output.ExitUsage, "unknown flag: %s", args[i])
+		case releaseID != "":
+			output.Fail(output.ExitUsage, usage)
+		default:
+			releaseID = args[i]
+		}
+	}
+	if releaseID == "" {
+		output.Fail(output.ExitUsage, usage)
+	}
+	for _, id := range []string{releaseID, opts.ExpectLive} {
+		if id != "" && !client.ValidReleaseID(id) {
+			output.FailNext(output.ExitUsage, fmt.Sprintf("%q is not a release ID (rel_…)", id), "List them: `airstrings releases`")
+		}
+	}
+
+	c, env := mustEnvClient(envName)
+	if dryRun {
+		plan, err := guide.PreviewRollback(c, env, releaseID, passedProject(c))
+		if err != nil {
+			failAPI("preview rollback", err)
+		}
+		printRollbackPlan(plan, env)
+		return
+	}
+
+	opts.Project = passedProject(c)
+	res, err := guide.Rollback(c, env, releaseID, opts)
+	if err != nil {
+		failAPI("rollback", err)
+	}
+	if output.JSONMode {
+		output.JSON(res)
+	} else {
+		printPublishResults(res.PublishResults)
+		for _, n := range res.Notes {
+			fmt.Printf("Note: %s\n", n)
+		}
+	}
+	if res.Failed {
+		output.FailNext(output.ExitGeneric, res.Hint.Message, res.Hint.NextStep)
+	}
+	if output.JSONMode {
+		return
+	}
+	output.Success(fmt.Sprintf("Rolled back %s to %s%s", env.Name, releaseID, releaseSuffix(res.ReleaseID)))
+	if res.Hint != nil {
+		output.Warnf("%s", res.Hint.NextStep)
+	}
+}
+
+func printRollbackPlan(plan *guide.RollbackPlan, env client.Environment) {
+	if output.JSONMode {
+		output.JSON(plan)
+		return
+	}
+	var rows [][]string
+	for _, e := range plan.Entries {
+		for _, l := range e.Locales {
+			change := "updated"
+			switch {
+			case l.ReleaseValue == nil:
+				change = "removed"
+			case l.LiveValue == nil:
+				change = "added"
+			case *l.ReleaseValue == *l.LiveValue:
+				change = "unchanged live"
+			}
+			var notes []string
+			if l.Shared {
+				notes = append(notes, "shared")
+			}
+			if l.DiscardsUnpublished {
+				notes = append(notes, "loses unpublished edit")
+			}
+			rows = append(rows, []string{e.Key, l.Locale, change, strings.Join(notes, ", ")})
+		}
+	}
+	fmt.Printf("Preview rollback of %s from %s to %s (differing keys: %d)\n", env.Name, plan.LiveReleaseID, plan.ReleaseID, len(plan.Entries))
+	if len(rows) > 0 {
+		output.Table([]string{"KEY", "LOCALE", "CHANGE", "NOTE"}, rows)
+	}
+	for _, n := range plan.Notes {
+		fmt.Printf("Note: %s\n", n)
+	}
+	fmt.Printf("\nNothing was changed. Apply: %s\n", plan.ApplyCommand)
 }
 
 func handleSDKConfig(args []string) {
@@ -3023,7 +3308,7 @@ func handleVariantsPromote(args []string) {
 		output.JSON(resp)
 		return
 	}
-	output.Success(fmt.Sprintf("Promoted variant %q on %s into the base string", variant, key))
+	output.Success(fmt.Sprintf("Promoted variant %q on %s into the base string%s", variant, key, releaseSuffix(resp.ReleaseID)))
 	if len(resp.PublishResults) > 0 {
 		headers := []string{"LOCALE", "STATUS"}
 		var rows [][]string

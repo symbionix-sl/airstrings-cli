@@ -78,6 +78,8 @@ airstrings bundles                    # published bundles
 airstrings promote preview            # diff staging → production + dashboard link to apply
 airstrings promote --to production    # apply (full-power org key only)
 airstrings promote --to production --key home.title --key home.cta   # apply only these keys
+airstrings releases --env production  # release history, newest (live) first
+airstrings rollback <release_id> --env production --dry-run   # preview, then run the printed command
 
 # A/B experiments on a string (text only)
 airstrings variants create <key>
@@ -135,6 +137,7 @@ Other clients: run `airstrings-mcp` over stdio. Details: [cmd/airstrings-mcp/REA
 | `airstrings_push`, `airstrings_pull` | sync local strings with the API |
 | `airstrings_publish` | sign + publish bundles |
 | `airstrings_promote_preview` | diff between environments + dashboard link |
+| `airstrings_releases`, `airstrings_rollback_preview`, `airstrings_rollback` | release history, restore an earlier release |
 | `airstrings_sdk_config` | IDs, public keys and SDK snippets |
 | `airstrings_variant_set`, `_start`, `_stop`, `_status`, `_promote` | A/B experiments |
 

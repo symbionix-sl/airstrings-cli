@@ -140,6 +140,7 @@ type LocalePublishStatus struct {
 }
 
 type PublishResponse struct {
+	ReleaseID   string                `json:"release_id,omitempty"`
 	Results     []LocalePublishStatus `json:"results"`
 	PublishedAt time.Time             `json:"published_at"`
 }
