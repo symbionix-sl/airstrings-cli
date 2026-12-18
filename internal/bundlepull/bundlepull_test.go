@@ -36,11 +36,16 @@ type keypair struct {
 
 func newKeypair(t *testing.T) keypair {
 	t.Helper()
-	pub, priv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatalf("generate key: %v", err)
-	}
-	return keypair{pub: pub, priv: priv}
+	return keypairFromSeed(1)
+}
+
+func keypairFromSeed(b byte) keypair {
+	priv := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{b}, ed25519.SeedSize))
+	return keypair{pub: priv.Public().(ed25519.PublicKey), priv: priv}
+}
+
+func testKeyID() string {
+	return base64.StdEncoding.EncodeToString(keypairFromSeed(1).pub)
 }
 
 func canonicalFixture(projectID, locale string, revision int, createdAt string, strs map[string][2]string) string {
@@ -179,6 +184,7 @@ func bundleMeta(locale string, revision int, createdAt, cdnURL string) client.Bu
 		Revision:  revision,
 		CreatedAt: createdAt,
 		CDNURL:    cdnURL,
+		KeyID:     testKeyID(),
 	}
 }
 
@@ -404,6 +410,36 @@ func TestPull_TamperedBundleAborts(t *testing.T) {
 	after := snapshotDir(t, dir)
 	if !reflect.DeepEqual(before, after) {
 		t.Errorf("directory changed after failed pull:\nbefore: %v\nafter: %v", before, after)
+	}
+}
+
+func TestPull_ForgedWithOtherKeyAborts(t *testing.T) {
+	forged := signedBundle(t, keypairFromSeed(2), testProjectID, "en-US", 2, "2026-06-09T18:00:00Z", sampleStrings())
+	cdn := newCDN(t, func(string, int) (int, []byte) { return 200, forged })
+	c := newAPI(t, []client.BundleStatus{bundleMeta("en-US", 2, "2026-06-09T18:00:00Z", cdn.srv.URL+cdnPath("en-US"))})
+
+	dir := filepath.Join(t.TempDir(), "bundles")
+	_, err := Pull(c, Options{Dir: dir, EnvName: "production", CLIVersion: "dev"})
+	if err == nil || !strings.Contains(err.Error(), "signed with a key") {
+		t.Fatalf("err = %v, want a signing key error", err)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("output directory was created: %v", err)
+	}
+}
+
+func TestPull_StaleBundleFromRotatedKeyRetries(t *testing.T) {
+	stale := signedBundle(t, keypairFromSeed(2), testProjectID, "en-US", 1, "2026-06-09T18:00:00Z", sampleStrings())
+	fresh := signedBundle(t, newKeypair(t), testProjectID, "en-US", 2, "2026-06-09T18:00:00Z", sampleStrings())
+	cdn := newCDN(t, func(_ string, hit int) (int, []byte) {
+		if hit == 1 {
+			return 200, stale
+		}
+		return 200, fresh
+	})
+	c := newAPI(t, []client.BundleStatus{bundleMeta("en-US", 2, "2026-06-09T18:00:00Z", cdn.srv.URL+cdnPath("en-US"))})
+	if _, err := Pull(c, Options{Dir: filepath.Join(t.TempDir(), "bundles"), EnvName: "production", CLIVersion: "dev"}); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -1013,7 +1049,7 @@ func TestCanonicalJSON_StringEscaping(t *testing.T) {
 }
 
 func validMeta() client.BundleStatus {
-	return client.BundleStatus{ProjectID: testProjectID, Locale: "en-US", Revision: 42, CreatedAt: "2026-06-09T18:00:00Z"}
+	return client.BundleStatus{ProjectID: testProjectID, Locale: "en-US", Revision: 42, CreatedAt: "2026-06-09T18:00:00Z", KeyID: testKeyID()}
 }
 
 func TestVerifyBundle_Valid(t *testing.T) {

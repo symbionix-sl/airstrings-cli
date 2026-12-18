@@ -324,9 +324,6 @@ func FetchValues(metas []client.BundleStatus) (map[string]map[string]string, err
 		if err := json.Unmarshal(data, &env); err != nil {
 			return nil, fmt.Errorf("%s: %w", m.Locale, err)
 		}
-		if env.KeyID != m.KeyID {
-			return nil, fmt.Errorf("%s: bundle is signed with an unexpected key", m.Locale)
-		}
 		texts[m.Locale] = make(map[string]string, len(env.Strings))
 		for key, s := range env.Strings {
 			texts[m.Locale][key] = s.Value
@@ -519,6 +516,9 @@ func verifyBundle(data []byte, meta client.BundleStatus) error {
 	}
 	if env.Revision != meta.Revision {
 		return &revisionMismatchError{got: env.Revision, want: meta.Revision}
+	}
+	if env.KeyID != meta.KeyID {
+		return errors.New("bundle is signed with a key that is not the one the API reports")
 	}
 	return nil
 }
