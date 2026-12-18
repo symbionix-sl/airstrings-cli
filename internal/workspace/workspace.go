@@ -216,13 +216,13 @@ func SaveConfig(wsDir string, cfg *WorkspaceConfig) error {
 	if err != nil {
 		return fmt.Errorf("marshal workspace config: %w", err)
 	}
-	if err := writeFileAtomic(filepath.Join(wsDir, ConfigFile), data); err != nil {
+	if err := WriteFileAtomic(filepath.Join(wsDir, ConfigFile), data); err != nil {
 		return fmt.Errorf("write workspace config: %w", err)
 	}
 	return nil
 }
 
-func writeFileAtomic(path string, data []byte) error {
+func WriteFileAtomic(path string, data []byte) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-*")
 	if err != nil {
 		return err

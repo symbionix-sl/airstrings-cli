@@ -75,7 +75,7 @@ func SaveCreds(creds *Creds) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return fmt.Errorf("%w: %v", ErrCredStore, err)
 	}
-	if err := writeFileAtomic(path, data); err != nil {
+	if err := WriteFileAtomic(path, data); err != nil {
 		return fmt.Errorf("%w: %v", ErrCredStore, err)
 	}
 	return nil

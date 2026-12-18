@@ -177,6 +177,10 @@ airstrings apikey revoke                                # revoke the workspace's
 `has_more` is false. Prefer `--limit`/`--cursor` or `--key-prefix` over an
 unbounded `ls` so results stay small.
 
+`strings ls`, `shared ls` and `pull` download only what changed since the last
+run, using a cache in `~/.config/airstrings/cache/`. To keep that saving in
+sandboxes or CI, persist `~/.config/airstrings` (or `XDG_CONFIG_HOME`).
+
 ## Workspace files (git- and agent-friendly)
 
 ```

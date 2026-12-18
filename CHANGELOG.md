@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.25.0] - 2026-12-18
+
+### Changed
+
+- `pull`, `strings ls`, `shared ls` and the MCP `airstrings_pull` download only the strings that changed since the last run on this machine. The catalog is cached per API host, project and environment in `~/.config/airstrings/cache/` (0600, includes unpublished drafts; safe to delete). The first run takes published texts from the CDN and the rest from the API. Output is unchanged, except that `updated_at` in `--json` can be older than the server's for writes that did not change the string. Servers without the string-changes endpoint are listed in full, as before.
+
 ## [0.24.0] - 2026-12-17
 
 ### Added

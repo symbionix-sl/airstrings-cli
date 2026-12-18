@@ -162,16 +162,10 @@ func Push(c *client.Client, wsDir, section string, onProgress ProgressFunc) (*Pu
 	return result, nil
 }
 
-// Pull downloads strings from the API and writes them to local CSVs.
+// Pull writes the environment's strings to local CSVs.
 // If section is non-empty, only that section is pulled.
 // Existing local CSVs are overwritten.
-func Pull(c *client.Client, wsDir, section string) (*PullResult, error) {
-	// Fetch all strings
-	strings, err := c.ListAllStrings(client.ListStringsOpts{})
-	if err != nil {
-		return nil, fmt.Errorf("list strings: %w", err)
-	}
-
+func Pull(c *client.Client, wsDir, section string, strings []client.StringEntry) (*PullResult, error) {
 	// Fetch sections for ID → name mapping
 	sectionList, err := c.ListSections()
 	if err != nil {

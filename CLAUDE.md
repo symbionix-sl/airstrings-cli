@@ -22,10 +22,13 @@ cmd/airstrings-mcp/        # MCP server (JSON-RPC 2.0 over stdio)
 internal/
   bundlepull/               # bundles pull: download, verify, mirror, manifest
     bundlepull.go           # Pull flow, Ed25519 + canonical JSON verification
+  catalog/                  # Cached string listing for pull, strings ls, shared ls
+    catalog.go              # Sync via string-changes, CDN first download, listing order and paging
   client/                   # HTTP API client (zero external deps)
     client.go               # Base client, request/response, error handling, MaskKey
     projects.go             # Project, environment, locale, bundle operations
     strings.go              # String CRUD, sections, ListAllStrings
+    changes.go              # string-changes pages
     imports.go              # CSV import, status polling
     apikeys.go              # API key list/create/rotate/revoke
     cliauth.go              # Login endpoints (device code, loopback grant), org key revoke, GET /v1/org

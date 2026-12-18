@@ -362,7 +362,7 @@ func TestIntegration_InitPushPullCycle(t *testing.T) {
 	wsDir2 := filepath.Join(dir2, ".airstrings")
 	workspace.Init(dir2, cfg)
 
-	pullResult, err := workspace.Pull(c, wsDir2, "")
+	pullResult, err := workspace.Pull(c, wsDir2, "", listAll(t, c))
 	if err != nil {
 		t.Fatalf("pull: %v", err)
 	}
@@ -469,7 +469,7 @@ func TestIntegration_SectionWorkflow(t *testing.T) {
 	wsDir2 := filepath.Join(dir2, ".airstrings")
 	workspace.Init(dir2, cfg)
 
-	pullResult, err := workspace.Pull(c, wsDir2, "")
+	pullResult, err := workspace.Pull(c, wsDir2, "", listAll(t, c))
 	if err != nil {
 		t.Fatalf("pull: %v", err)
 	}
@@ -729,7 +729,7 @@ func TestIntegration_PullSingleSection(t *testing.T) {
 	})
 
 	// Pull only home section
-	result, err := workspace.Pull(c, wsDir, "home")
+	result, err := workspace.Pull(c, wsDir, "home", listAll(t, c))
 	if err != nil {
 		t.Fatalf("pull: %v", err)
 	}
@@ -879,4 +879,13 @@ func TestIntegration_DetectModeTransitions(t *testing.T) {
 	if mode != "sections" {
 		t.Errorf("expected 'sections', got %q", mode)
 	}
+}
+
+func listAll(t *testing.T, c *client.Client) []client.StringEntry {
+	t.Helper()
+	all, err := c.ListAllStrings(client.ListStringsOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return all
 }

@@ -2,6 +2,7 @@ package bundlepull
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
@@ -185,15 +186,7 @@ func Pull(c *client.Client, opts Options) (*Result, error) {
 		}
 	}
 
-	first := opts.firstAttemptTimeout
-	if first == 0 {
-		first = 5 * time.Second
-	}
-	timeout := opts.clientTimeout
-	if timeout == 0 {
-		timeout = 30 * time.Second
-	}
-	f := &fetcher{hc: &http.Client{Timeout: timeout}, first: first}
+	f := newFetcher(opts.firstAttemptTimeout, opts.clientTimeout)
 	files := make([]stagedFile, 0, len(selected))
 	pulled := make([]PulledBundle, 0, len(selected))
 	entries := make([]ManifestEntry, 0, len(selected))
@@ -309,6 +302,37 @@ type fetcher struct {
 	hc             *http.Client
 	first          time.Duration
 	preferFallback bool
+}
+
+func newFetcher(first, timeout time.Duration) *fetcher {
+	return &fetcher{
+		hc:    &http.Client{Timeout: cmp.Or(timeout, 30*time.Second)},
+		first: cmp.Or(first, 5*time.Second),
+	}
+}
+
+// FetchValues downloads and verifies the bundles and returns their texts by locale and key.
+func FetchValues(metas []client.BundleStatus) (map[string]map[string]string, error) {
+	f := newFetcher(0, 0)
+	texts := make(map[string]map[string]string, len(metas))
+	for _, m := range metas {
+		data, err := f.fetchVerified(m)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", m.Locale, err)
+		}
+		var env bundleEnvelope
+		if err := json.Unmarshal(data, &env); err != nil {
+			return nil, fmt.Errorf("%s: %w", m.Locale, err)
+		}
+		if env.KeyID != m.KeyID {
+			return nil, fmt.Errorf("%s: bundle is signed with an unexpected key", m.Locale)
+		}
+		texts[m.Locale] = make(map[string]string, len(env.Strings))
+		for key, s := range env.Strings {
+			texts[m.Locale][key] = s.Value
+		}
+	}
+	return texts, nil
 }
 
 func (f *fetcher) fetchVerified(meta client.BundleStatus) ([]byte, error) {

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/symbionix-sl/airstrings-cli/internal/catalog"
 	"github.com/symbionix-sl/airstrings-cli/internal/client"
 	"github.com/symbionix-sl/airstrings-cli/internal/guide"
 	"github.com/symbionix-sl/airstrings-cli/internal/workspace"
@@ -632,7 +633,11 @@ func handleToolPull(raw json.RawMessage) *CallToolResult {
 		return errorResult(err.Error())
 	}
 
-	result, err := workspace.Pull(c, wsDir, args.Section)
+	list, err := catalog.List(c, client.ListStringsOpts{})
+	if err != nil {
+		return errorResult(fmt.Sprintf("pull: list strings: %s", err))
+	}
+	result, err := workspace.Pull(c, wsDir, args.Section, list.Data)
 	if err != nil {
 		return errorResult(fmt.Sprintf("pull: %s", err))
 	}

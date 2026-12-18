@@ -119,12 +119,18 @@ type BundleStatus struct {
 }
 
 type BundleList struct {
-	Data []BundleStatus `json:"data"`
+	Data          []BundleStatus `json:"data"`
+	StringsCursor string         `json:"strings_cursor"`
+}
+
+func (c *Client) GetBundleList() (*BundleList, error) {
+	var list BundleList
+	err := c.do("GET", c.envPath()+"/bundles", nil, nil, &list)
+	return &list, err
 }
 
 func (c *Client) ListBundles() ([]BundleStatus, error) {
-	var list BundleList
-	err := c.do("GET", c.envPath()+"/bundles", nil, nil, &list)
+	list, err := c.GetBundleList()
 	return list.Data, err
 }
 

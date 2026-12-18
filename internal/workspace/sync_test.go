@@ -316,7 +316,7 @@ func TestPull_FlatStrings(t *testing.T) {
 	wsDir := filepath.Join(dir, ".airstrings")
 	os.MkdirAll(wsDir, 0700)
 
-	result, err := Pull(c, wsDir, "")
+	result, err := Pull(c, wsDir, "", listAll(t, c))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -353,7 +353,7 @@ func TestPull_WithSections(t *testing.T) {
 	wsDir := filepath.Join(dir, ".airstrings")
 	os.MkdirAll(wsDir, 0700)
 
-	result, err := Pull(c, wsDir, "")
+	result, err := Pull(c, wsDir, "", listAll(t, c))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -387,7 +387,7 @@ func TestPull_EmptyProject(t *testing.T) {
 	wsDir := filepath.Join(dir, ".airstrings")
 	os.MkdirAll(wsDir, 0700)
 
-	result, err := Pull(c, wsDir, "")
+	result, err := Pull(c, wsDir, "", listAll(t, c))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -597,4 +597,13 @@ func TestEnsureSection_CreatesNew(t *testing.T) {
 	if len(api.sections) != 1 {
 		t.Errorf("expected 1 section created, got %d", len(api.sections))
 	}
+}
+
+func listAll(t *testing.T, c *client.Client) []client.StringEntry {
+	t.Helper()
+	all, err := c.ListAllStrings(client.ListStringsOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return all
 }

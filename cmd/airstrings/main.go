@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/symbionix-sl/airstrings-cli/internal/bundlepull"
+	"github.com/symbionix-sl/airstrings-cli/internal/catalog"
 	"github.com/symbionix-sl/airstrings-cli/internal/client"
 	"github.com/symbionix-sl/airstrings-cli/internal/doctor"
 	"github.com/symbionix-sl/airstrings-cli/internal/guide"
@@ -1652,25 +1653,11 @@ func handleStringList(args []string) {
 
 	c := mustClient()
 
-	var entries []client.StringEntry
-	var page client.PaginationMeta
-
-	// A limit (or an explicit cursor) requests a single bounded page; otherwise
-	// page through everything. Bounded paging keeps output small for agents.
-	if opts.Limit > 0 || opts.Cursor != "" {
-		list, err := c.ListStrings(opts)
-		if err != nil {
-			failAPI("list strings", err)
-		}
-		entries = list.Data
-		page = list.Pagination
-	} else {
-		all, err := c.ListAllStrings(opts)
-		if err != nil {
-			failAPI("list strings", err)
-		}
-		entries = all
+	list, err := catalog.List(c, opts)
+	if err != nil {
+		failAPI("list strings", err)
 	}
+	entries, page := list.Data, list.Pagination
 
 	if keyPrefix != "" {
 		filtered := entries[:0]
@@ -2013,23 +2000,11 @@ func handleSharedList(args []string) {
 
 	c := mustSharedClient()
 
-	var entries []client.StringEntry
-	var page client.PaginationMeta
-
-	if opts.Limit > 0 || opts.Cursor != "" {
-		list, err := c.ListStrings(opts)
-		if err != nil {
-			failAPI("list shared strings", err)
-		}
-		entries = list.Data
-		page = list.Pagination
-	} else {
-		all, err := c.ListAllStrings(opts)
-		if err != nil {
-			failAPI("list shared strings", err)
-		}
-		entries = all
+	list, err := catalog.List(c, opts)
+	if err != nil {
+		failAPI("list shared strings", err)
 	}
+	entries, page := list.Data, list.Pagination
 
 	if keyPrefix != "" {
 		filtered := entries[:0]
@@ -3772,7 +3747,11 @@ func handlePull(args []string) {
 		fmt.Fprintln(os.Stderr, "Warning: local CSVs will be overwritten with remote state.")
 	}
 
-	result, err := workspace.Pull(c, wsDir, section)
+	list, err := catalog.List(c, client.ListStringsOpts{})
+	if err != nil {
+		failAPI("pull", fmt.Errorf("list strings: %w", err))
+	}
+	result, err := workspace.Pull(c, wsDir, section, list.Data)
 	if err != nil {
 		failAPI("pull", err)
 	}
